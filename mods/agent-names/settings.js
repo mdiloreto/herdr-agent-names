@@ -12,14 +12,14 @@ export const DEFAULT_SETTINGS = {
     remote: true,
     read_screen: true,
     rename_window: "10m",
-    namers: ["claude", "opencode", "agy"],
+    namers: ["agy", "opencode", "claude"],
     claude_model: "haiku",
     agy_model: "gemini-3.8-flash-low",
     opencode_models: [],
-    opencode_free_models_file: "",
+    opencode_free_models_file: ".local/state/hierarchical-implementation/free-models.json",
   },
   cleanup: {
-    enabled: false,
+    enabled: true,
     stale_after: "24h",
     check_every: "5m",
     log_path: ".local/state/herdr-tab-cleanup.log",
@@ -93,11 +93,9 @@ export function mergeSettings(raw) {
 }
 
 export async function loadModSettings({ readTextFile, appHome, metaUrl }) {
-  const candidates = [
-    dirFromImportMeta(metaUrl),
-    `${appHome()}/mods/herdr-agent-names`,
-    `${appHome()}/mods/agent-names`,
-  ].filter(Boolean);
+  // The running copy's own folder when known, so settings and namer/ never come from another install.
+  const own = dirFromImportMeta(metaUrl);
+  const candidates = own ? [own] : [`${appHome()}/mods/agent-names`, `${appHome()}/mods/herdr-agent-names`];
 
   for (const dir of [...new Set(candidates)]) {
     const text = await readTextFile(`${dir}/mod.json`).catch(() => null);
@@ -114,7 +112,7 @@ export async function loadModSettings({ readTextFile, appHome, metaUrl }) {
     }
   }
   return {
-    modDir: candidates[0] ?? `${appHome()}/mods/herdr-agent-names`,
+    modDir: candidates[0],
     settings: cloneDefaults(),
     problems: [],
   };

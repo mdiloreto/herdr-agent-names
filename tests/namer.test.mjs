@@ -10,7 +10,8 @@ import {
   parseAgy,
   typedName,
   createNamer,
-} from "../namer.js";
+  extractScreenExcerpt,
+} from "../mods/agent-names/namer.js";
 
 test("sanitize strips quotes, invisible chars, stale suffix, and truncates on word boundaries", () => {
   assert.equal(sanitize('  "fix remote titles."  '), "fix remote titles");
@@ -82,6 +83,56 @@ test("typedName distinguishes user renames from mod-owned or in-flight names", (
   assert.deepEqual(typedName({ named: true, name: "preexisting" }, { owned: null, pending: null, typed: null, seen: undefined }), { restart: false });
 });
 
+test("extractScreenExcerpt cleans oh-my-pi boxes, ANSI escapes, icons, spinners, timestamps and deduplicates", () => {
+  const screenText = [
+    "\x1b]0;oh-my-pi\x07",
+    "╭──────────────────────────────────────────────────────╮",
+    "│ \x1b[38;5;208m──── SITE: Simplifica el diseño estilo Mateo.build ─\x1b[0m │",
+    "╰──────────────────────────────────────────────────────╯",
+    "⠋",
+    "✳",
+    "14:32:05",
+    "2026-11-20 14:32:05",
+    "12s",
+    "│ \uE0B0\uF07B Updating hero layout and typography \u{F0123} │",
+    "│ \uE0B0\uF07B Updating hero layout and typography \u{F0123} │",
+    "························",
+    "│ • Reviewing mobile spacing • │",
+  ].join("\n");
+
+  const excerpt = extractScreenExcerpt({ code: 0, stdout: JSON.stringify({ text: screenText }) });
+  assert.equal(
+    excerpt,
+    "SITE: Simplifica el diseño estilo Mateo.build | Updating hero layout and typography | Reviewing mobile spacing",
+  );
+});
+
+test("extractScreenExcerpt enforces maxChars keeping the last informative lines and handles invalid input", () => {
+  const lines = [
+    "Older context line that should be dropped first",
+    "Second recent line about OAuth migration",
+    "Newest line fixing refresh token expiry",
+  ].join("\n");
+
+  const capped = extractScreenExcerpt({ code: 0, stdout: JSON.stringify({ text: lines }) }, 85);
+  assert.equal(
+    capped,
+    "Second recent line about OAuth migration | Newest line fixing refresh token expiry",
+  );
+  assert.ok(capped.length <= 85);
+
+  const singleLong = extractScreenExcerpt(
+    { code: 0, stdout: JSON.stringify({ text: "x".repeat(600) }) },
+    50,
+  );
+  assert.equal(singleLong.length, 50);
+
+  assert.equal(extractScreenExcerpt(null), "");
+  assert.equal(extractScreenExcerpt({ code: 1, stdout: JSON.stringify({ text: "hello" }) }), "");
+  assert.equal(extractScreenExcerpt({ code: 0, stdout: "not json" }), "");
+  assert.equal(extractScreenExcerpt({ code: 0, stdout: JSON.stringify({ text: "───\n⠋\n12:34\n" }) }), "");
+});
+
 test("createNamer falls back through chain and respects zero-LLM rule mode", async () => {
   const calls = [];
   const infer = createNamer({
@@ -98,12 +149,12 @@ test("createNamer falls back through chain and respects zero-LLM rule mode", asy
 
   const res = await infer("Space: Demo\nPane 1: Claude Code", "fallback name");
   assert.deepEqual(res, { name: "fallback name", by: "rule" });
-  assert.deepEqual(calls, ["claude", "agy"]);
+  assert.deepEqual(calls, ["claude", "env"]);
 
   // Second call within cooldown skips failed providers directly to rule
   const res2 = await infer("Space: Demo\nPane 1: Claude Code", "fallback name");
   assert.deepEqual(res2, { name: "fallback name", by: "rule" });
-  assert.deepEqual(calls, ["claude", "agy"]);
+  assert.deepEqual(calls, ["claude", "env"]);
 });
 
 test("createNamer passes fast isolated claude flags and falls back to remote claude with separate cooldowns", async () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planCleanup, isQuiet, screenIsEmpty, STALE_SUFFIX } from "../cleanup.js";
+import { planCleanup, isQuiet, screenIsEmpty, STALE_SUFFIX } from "../mods/agent-names/cleanup.js";
 
 test("isQuiet requires shell panes with zero turns and no agent/session state", () => {
   const terms = new Map([

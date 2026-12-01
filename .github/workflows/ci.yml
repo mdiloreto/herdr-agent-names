@@ -15,11 +15,10 @@ jobs:
           node-version: 22
       - name: Syntax check
         run: |
-          node --check main.js
-          node --check helpers.js
-          node --check settings.js
-          node --check namer.js
-          node --check cleanup.js
+          node --check mods/agent-names/main.js
+          node --check mods/agent-names/settings.js
+          node --check mods/agent-names/namer.js
+          node --check mods/agent-names/cleanup.js
       - name: Unit tests
         run: node --test tests/*.test.mjs
       - name: Python syntax check

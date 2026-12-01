@@ -337,7 +337,7 @@ export function createNamer(env) {
 
   // fallback: the rule namer's result, computed by the caller from the same info.
   return async function inferName(prompt, fallback, { on } = {}) {
-    const order = (config().namers ?? chain.map(([by]) => by)).filter((by) => namers[by]);
+    const order = (config().namers ?? chain.map(([by]) => by)).filter((by) => Object.hasOwn(namers, by));
     for (const by of order) {
       const namer = namers[by];
       if (cooling(by)) continue;

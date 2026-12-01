@@ -154,6 +154,7 @@ export default class AgentNames extends View {
     this.busy = false;
     this.cleaning = false;
     this.settings = cloneDefaults();
+    this.loaded = false; // nothing is named or published until mod.json settings are in
     this.modDir = `${appHome()}/mods/agent-names`;
     this.lastCleanupAt = Date.now();
     if (checking()) return;
@@ -174,6 +175,7 @@ export default class AgentNames extends View {
       });
       this.modDir = modDir;
       this.settings = settings;
+      this.loaded = true;
       for (const problem of problems) console.log(`agent-names: ${problem}`);
       if (this.settings.cleanup.enabled) this.cleanup(cx);
       cx.notify();
@@ -181,7 +183,7 @@ export default class AgentNames extends View {
     cx.timer.every(QUEUE_POLL_MS, (cx) => {
       this.drainQueue(cx);
       if (this.settings.cleanup.enabled) {
-        const every = parseDuration(this.settings.cleanup.check_every, CLEANUP_EVERY_MS);
+        const every = Math.max(QUEUE_POLL_MS, parseDuration(this.settings.cleanup.check_every, CLEANUP_EVERY_MS));
         if (Date.now() - this.lastCleanupAt >= every) this.cleanup(cx);
       }
     });
@@ -214,10 +216,10 @@ export default class AgentNames extends View {
   render(cx) {
     const labels = new Map(terminals().map((t) => [t.address, t.labels ?? {}]));
     const every = panes();
-    if (this.settings.pane_heads.enabled) {
+    if (this.loaded && this.settings.pane_heads.enabled) {
       this.syncPaneHeads(every.filter((p) => p.terminal), labels, cx);
     }
-    if (this.settings.tabs.enabled) {
+    if (this.loaded && this.settings.tabs.enabled) {
       this.syncTabNames(every, labels, cx);
     }
     return div().id("agent-names").size(0);
@@ -447,7 +449,7 @@ export default class AgentNames extends View {
         const { notEmpty } = await runCleanup({
           spaces, panes, terminals, focused, shared, setShared, run, hc, home, readTextFile, writeTextFile,
           staleMs: parseDuration(this.settings.cleanup.stale_after, STALE_MS),
-          checkEveryMs: parseDuration(this.settings.cleanup.check_every, CLEANUP_EVERY_MS),
+          checkEveryMs: Math.max(QUEUE_POLL_MS, parseDuration(this.settings.cleanup.check_every, CLEANUP_EVERY_MS)),
           logPath: this.settings.cleanup.log_path,
           rename: (id, name) => this.rename(id, name),
           now: () => Date.now(),

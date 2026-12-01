@@ -93,11 +93,9 @@ export function mergeSettings(raw) {
 }
 
 export async function loadModSettings({ readTextFile, appHome, metaUrl }) {
-  const candidates = [
-    dirFromImportMeta(metaUrl),
-    `${appHome()}/mods/herdr-agent-names`,
-    `${appHome()}/mods/agent-names`,
-  ].filter(Boolean);
+  // The running copy's own folder when known, so settings and namer/ never come from another install.
+  const own = dirFromImportMeta(metaUrl);
+  const candidates = own ? [own] : [`${appHome()}/mods/agent-names`, `${appHome()}/mods/herdr-agent-names`];
 
   for (const dir of [...new Set(candidates)]) {
     const text = await readTextFile(`${dir}/mod.json`).catch(() => null);
@@ -114,7 +112,7 @@ export async function loadModSettings({ readTextFile, appHome, metaUrl }) {
     }
   }
   return {
-    modDir: candidates[0] ?? `${appHome()}/mods/herdr-agent-names`,
+    modDir: candidates[0],
     settings: cloneDefaults(),
     problems: [],
   };

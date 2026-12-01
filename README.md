@@ -86,7 +86,7 @@ Edit the `settings` block inside `~/.config/herdr-app/mods/agent-names/mod.json`
 | `tabs.agy_model` | `"gemini-3.8-flash-low"` | Model passed to `agy --agent tab-namer --model ...`. |
 | `tabs.opencode_models` | `[]` | Explicit OpenCode model IDs (e.g. `["opencode/gpt-5-nano"]`). |
 | `tabs.opencode_free_models_file` | `".local/state/hierarchical-implementation/free-models.json"` | Optional JSON file (`{ "models": { "<id>": { "last_ok": ..., "cooldown_until": ... } } }`) used when `opencode_models` is empty. Relative paths resolve against `$HOME`; absolute paths are used as-is. |
-| `cleanup.enabled` | `true` | Mark empty local shell tabs ` · stale` and close after `stale_after`. Set to `false` to turn cleanup off. |
+| `cleanup.enabled` | `true` | Mark empty local shell tabs ` · stale` and close after `stale_after`. Set to `false` to turn cleanup off; idle local shell tabs then keep their names, since only cleanup's screen check tells a used shell from an empty one, and tabs already marked ` · stale` keep the mark. |
 | `cleanup.stale_after` | `"24h"` | How long an untouched shell tab stays empty before closing. |
 | `cleanup.check_every` | `"5m"` | Poll interval for empty-shell checks. |
 | `cleanup.log_path` | `".local/state/herdr-tab-cleanup.log"` | Relative (to `$HOME`) or absolute audit log written before closing any tab. |

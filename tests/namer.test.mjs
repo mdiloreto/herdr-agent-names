@@ -275,3 +275,17 @@ test("createNamer remote failure does not cool down local claude and respects em
   assert.deepEqual(r3, { name: "Codex", by: "rule" });
   assert.deepEqual(ruleOnlyCalls, []);
 });
+
+test("createNamer ignores namers that are not its own, such as Object prototype keys", async () => {
+  const calls = [];
+  const infer = createNamer({
+    exec: async (cmd) => (calls.push(cmd), { code: 1, stdout: "" }),
+    home: () => "/tmp",
+    modDir: () => "/tmp/mod",
+    config: () => ({ namers: ["toString", "constructor", "__proto__"] }),
+    readTextFile: async () => null,
+    now: () => 2000,
+  });
+  assert.deepEqual(await infer("Space: Demo\nPane 1: Codex", "Codex"), { name: "Codex", by: "rule" });
+  assert.deepEqual(calls, []);
+});

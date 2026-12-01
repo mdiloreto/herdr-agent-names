@@ -168,15 +168,20 @@ export default class AgentNames extends View {
       log: (m) => console.log(`agent-names: ${m}`),
     });
     cx.spawn(async (cx) => {
-      const { modDir, settings, problems } = await loadModSettings({
-        readTextFile,
-        appHome,
-        metaUrl: import.meta.url,
-      });
-      this.modDir = modDir;
-      this.settings = settings;
-      this.loaded = true;
-      for (const problem of problems) console.log(`agent-names: ${problem}`);
+      try {
+        const { modDir, settings, problems } = await loadModSettings({
+          readTextFile,
+          appHome,
+          metaUrl: import.meta.url,
+        });
+        this.modDir = modDir;
+        this.settings = settings;
+        for (const problem of problems) console.log(`agent-names: ${problem}`);
+      } catch (e) {
+        console.log(`agent-names: settings not loaded, using defaults: ${e?.message ?? e}`);
+      } finally {
+        this.loaded = true;
+      }
       if (this.settings.cleanup.enabled) this.cleanup(cx);
       cx.notify();
     });

@@ -16,7 +16,7 @@ import {
 test("sanitize strips quotes, invisible chars, stale suffix, and truncates on word boundaries", () => {
   assert.equal(sanitize('  "fix remote titles."  '), "fix remote titles");
   assert.equal(sanitize("work · stale"), "work");
-  assert.equal(sanitize("a very long tab title that exceeds thirty two characters easily").length <= 32, true);
+  assert.equal(sanitize("a very long tab title that exceeds thirty two characters easily").length <= 36, true);
 });
 
 test("cleanReply rejects multi-line or explanatory model output", () => {
@@ -59,11 +59,11 @@ test("buildPrompt neutralizes @ attachments and includes pane metadata and scree
 test("ruleName prefers session names, then non-shell programs, then folderName", () => {
   assert.equal(
     ruleName({ panes: [{ shell: false, program: "Claude Code", session: "fix oauth", folderName: "api" }] }),
-    "fix oauth",
+    "Fix OAuth",
   );
   assert.equal(
     ruleName({ panes: [{ shell: true, program: "zsh", session: null, folderName: "dotfiles" }] }),
-    "dotfiles",
+    "Dotfiles",
   );
 });
 

@@ -283,6 +283,8 @@ test("formatTabName drops a leading Lane word that the glyph already says", () =
   assert.equal(formatTabName("Lane Verify PM AWO Neon", "unit"), "· Verify PM AWO Neon");
   assert.equal(formatTabName("lane-changes-and-paths", "driver"), "↳ Changes-And-Paths");
   assert.equal(formatTabName("Lanes Board", "driver"), "↳ Lanes Board");
+  assert.equal(formatTabName("Lane's Board", "unit"), "· Lane's Board");
+  assert.equal(formatTabName("Lane/Foo", "unit"), "· Lane/Foo");
   assert.equal(formatTabName("Lane", "unit"), "· Lane");
   assert.equal(formatTabName("Lane Board Review", "coordinator"), "◈ Lane Board Review");
   assert.equal(formatTabName("Lane Board Review"), "Lane Board Review");

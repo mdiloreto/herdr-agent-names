@@ -278,6 +278,16 @@ test("formatTabName applies Title Case, acronyms, codes, anchors, role prefix, i
   assert.equal(formatTabName("◈  ", "coordinator"), "");
 });
 
+test("formatTabName drops a leading Lane word that the glyph already says", () => {
+  assert.equal(formatTabName("Lane: Better Changes", "driver"), "↳ Better Changes");
+  assert.equal(formatTabName("Lane Verify PM AWO Neon", "unit"), "· Verify PM AWO Neon");
+  assert.equal(formatTabName("lane-changes-and-paths", "driver"), "↳ Changes-And-Paths");
+  assert.equal(formatTabName("Lanes Board", "driver"), "↳ Lanes Board");
+  assert.equal(formatTabName("Lane", "unit"), "· Lane");
+  assert.equal(formatTabName("Lane Board Review", "coordinator"), "◈ Lane Board Review");
+  assert.equal(formatTabName("Lane Board Review"), "Lane Board Review");
+});
+
 test("naming retry policy skips identical fingerprints but permits meaningful immediate changes", () => {
   const last = { fp: "same", at: 100 };
   assert.equal(shouldSkipNaming({ last, fp: "same", genericName: true, now: 999999, windowMs: 600000 }), true);

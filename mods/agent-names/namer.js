@@ -155,6 +155,9 @@ function referenceParts(ref) {
   };
 }
 
+// One index per terminal list, keyed by the array: every call in a pass shares the array from one
+// terminals() call, and nothing edits it afterwards. Edit an array after passing it here and its
+// stale index comes back.
 const indexCache = new WeakMap();
 const EMPTY_INDEX = { byMachineAddr: new Map(), byRawAddress: new Map(), childrenByParent: new Map() };
 

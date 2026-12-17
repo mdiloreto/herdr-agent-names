@@ -12,7 +12,7 @@ export const ROLE_GLYPHS = { coordinator: "◈", driver: "↳", unit: "·" };
 const FREE_MODELS_TRIED = 2;
 const MODEL_FAILED_MS = 60 * 60 * 1000;
 const FIELD_MAX = 200;
-const AGY_MODEL = "gemini-3.8-flash-low";
+const AGY_MODEL = "gemini-4-hydrogen-low";
 // agy switches from OS keyring to file-based token storage when it sees SSH_*
 // in the environment, which breaks auth if Herdr App inherited SSH vars.
 const AGY_ENV = ["-u", "SSH_CLIENT", "-u", "SSH_CONNECTION", "-u", "SSH_TTY"];

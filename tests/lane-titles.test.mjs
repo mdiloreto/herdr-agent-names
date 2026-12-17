@@ -430,3 +430,53 @@ test("tab-namer prompt files stay in sync with preserved frontmatter", () => {
   assert.match(agyBody, /Role: coordinator/);
   assert.match(agyBody, /lane_note|note/);
 });
+
+test("detectTerminalRole is linear-time on large terminal sets and preserves semantics", () => {
+  const all = [];
+  for (let i = 0; i < 1000; i++) {
+    const t = { address: `t${i}`, labels: {} };
+    if (i % 5 === 0) t.machine = "m1";
+    else if (i % 5 === 1) t.machine = "m2";
+    all.push(t);
+  }
+  // machine-qualified address strings (m1/t1-style addresses) and machine fields
+  all[30] = { address: "m1/t30mq", machine: "m1", labels: {} };
+  all[31] = { address: "m2/t31mq", machine: "m2", labels: {} };
+
+  // duplicate raw addresses on different machines
+  all[40] = { address: "dup", machine: "m1", labels: {} };
+  all[41] = { address: "dup", machine: "m2", labels: {} };
+
+  // ~200 terminals with parent or labels.lane_of pointing at others
+  let childCountFor50 = 0;
+  for (let i = 100; i < 300; i++) {
+    const t = all[i];
+    if (i < 200) {
+      t.parent = "t50"; // bare ref; resolves to m1/t50 unless owner machine is m2
+      if (i % 5 !== 1) childCountFor50++;
+    } else if (i % 2 === 0) {
+      t.labels = { lane_of: "m1/t30mq" }; // machine-qualified ref
+    } else {
+      t.labels = { lane_of: "t50" };
+      if (i % 5 !== 1) childCountFor50++;
+    }
+  }
+
+  const t0 = Date.now();
+  const results = all.map((term) => detectTerminalRole(term, all));
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed < 1000, `expected < 1000ms, got ${elapsed}ms`);
+
+  // correctness: a parent's childCount and role coordinator
+  const r50 = results[50];
+  assert.equal(r50.role, "coordinator");
+  assert.equal(r50.childCount, childCountFor50);
+
+  // a child's coordinator qualified address
+  const r100 = results[100];
+  assert.equal(r100.role, "driver");
+  assert.equal(r100.coordinator, "m1/t50");
+
+  // ambiguous raw address (same address on two machines, no machine known) resolves to null
+  assert.equal(resolvePaneTerminal({ terminal: "dup" }, {}, all), null);
+});

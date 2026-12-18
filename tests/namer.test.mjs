@@ -142,7 +142,7 @@ test("createNamer falls back through chain and respects zero-LLM rule mode", asy
     },
     home: () => "/tmp",
     modDir: () => "/tmp/mod",
-    config: () => ({ namers: ["claude", "agy"], claude_model: "haiku", agy_model: "gemini-3.8-flash-low" }),
+    config: () => ({ namers: ["claude", "agy"], claude_model: "haiku", agy_model: "gemini-4-hydrogen-low" }),
     readTextFile: async () => "---\nname: tab-namer\n---\nPrompt body",
     now: () => 1000,
   });
@@ -179,7 +179,7 @@ test("createNamer passes fast isolated claude flags and falls back to remote cla
     },
     home: () => "/tmp",
     modDir: () => "/tmp/mod",
-    config: () => ({ namers: ["claude", "agy"], claude_model: "haiku", agy_model: "gemini-3.8-flash-low" }),
+    config: () => ({ namers: ["claude", "agy"], claude_model: "haiku", agy_model: "gemini-4-hydrogen-low" }),
     readTextFile: async () => "---\nname: tab-namer\n---\nPrompt body",
     now: () => 1000,
   });

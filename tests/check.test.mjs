@@ -196,3 +196,13 @@ test("ruleName uses anchorsOf for PR-29 lane note", () => {
   });
   assert.match(name, /^↳ PR#29/);
 });
+
+test("a loose ticket is not read out of a CVE or GHSA id, nor across two fields", () => {
+  const has = (name, space, session) => nameProblems(name, {
+    info: { ...baseInfo, space, panes: [{ ...baseInfo.panes[0], laneNote: null, session }] },
+  }).some((p) => p.kind === "anchor");
+  assert.equal(has("CVE-2026 Fix", "work", "Fix CVE-2026-1234"), true);
+  assert.equal(has("ABCD-1234 Fix", "work", "Fix GHSA-abcd-1234-5678"), true);
+  assert.equal(has("ACME-123 Fix", "acme", "123 fix"), true);
+  assert.equal(has("ACME-123 Fix", "work", "acme 123 fix"), false);
+});

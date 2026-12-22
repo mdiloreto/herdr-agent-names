@@ -126,8 +126,8 @@ function ticketKey(anchor) {
 function hasLooseTicket(evidence, anchor) {
   const t = ticketKey(anchor);
   if (!t) return false;
-  const re = new RegExp(`\\b${t.prefix}[\\s_-]+${t.num}\\b`, "i");
-  return re.test(String(evidence ?? ""));
+  const re = new RegExp(`\\b${t.prefix}[ _-]+${t.num}\\b`, "i");
+  return re.test(String(evidence ?? "").replace(SEC_ANCHOR_RE, "\n"));
 }
 
 // Problems of a formatted tab name. info is the same shape buildPrompt takes.

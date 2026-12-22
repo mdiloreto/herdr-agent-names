@@ -78,6 +78,10 @@ test("provider parsers extract clean names from JSON outputs", () => {
   assert.equal(parseAgy(JSON.stringify({ status: "SUCCESS", response: "agy title" })), "agy title");
 });
 
+test("typedName at first sight returns null for role-glyph tool name", () => {
+  assert.equal(typedName({ named: true, name: "◈ Login Fix" }, { owned: null, typed: null, seen: undefined, paneLaneNames: [] }), null);
+});
+
 test("typedName distinguishes user renames from mod-owned names", () => {
   assert.equal(typedName({ named: true, name: "mine" }, { owned: "mine", typed: null, seen: "mine" }), null);
   assert.deepEqual(typedName({ named: true, name: "custom" }, { owned: "mine", typed: null, seen: "mine" }), { restart: true });
@@ -291,7 +295,7 @@ test("createNamer ignores namers that are not its own, such as Object prototype 
   assert.deepEqual(calls, []);
 });
 
-test("nameFingerprint ignores status, step, laneState and current, and differs for session and note", () => {
+test("nameFingerprint ignores status, step, laneState, current, rejected and otherNames, and differs for session and note", () => {
   const base = {
     space: "app",
     typed: "hint",
@@ -307,10 +311,12 @@ test("nameFingerprint ignores status, step, laneState and current, and differs f
   const same = nameFingerprint({
     ...base,
     current: "Different",
+    rejected: { name: "Bad", reason: "bad" },
+    otherNames: ["Other"],
     panes: [{ ...base.panes[0], status: "idle", step: "waiting", laneState: "blocked" }],
   });
   assert.equal(same, nameFingerprint(base));
-  assert.match(nameFingerprint(base), /^v2\n/);
+  assert.match(nameFingerprint(base), /^v3\n/);
   assert.notEqual(nameFingerprint(base), nameFingerprint({ ...base, panes: [{ ...base.panes[0], session: "other" }] }));
   assert.notEqual(nameFingerprint(base), nameFingerprint({ ...base, panes: [{ ...base.panes[0], laneNote: "different note" }] }));
 });

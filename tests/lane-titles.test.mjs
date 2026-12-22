@@ -13,7 +13,6 @@ import {
   cleanReply,
   detectTabRole,
   detectTerminalRole,
-  extractAnchor,
   formatTabName,
   homeMachineForPane,
   paneTerminalInfo,
@@ -232,18 +231,6 @@ test("detectTabRole applies priority coordinator > driver > unit > null", () => 
   assert.equal(detectTabRole([]), null);
 });
 
-test("extractAnchor extracts canonical Jira tickets and PR references in order", () => {
-  assert.equal(extractAnchor("working on do-507 auth"), "DO-507");
-  assert.equal(extractAnchor("ticket DOSD-4854 deploy"), "DOSD-4854");
-  assert.equal(extractAnchor("review pr 29 wa docs"), "PR#29");
-  assert.equal(extractAnchor("merge PR #338 now"), "PR#338");
-  assert.equal(extractAnchor("check pr#42"), "PR#42");
-  assert.equal(extractAnchor("PR #29 for DO-507"), "PR#29");
-  assert.equal(extractAnchor("DO-507 fixes PR #29"), "DO-507");
-  assert.equal(extractAnchor("plain task without anchor"), null);
-  assert.equal(extractAnchor(null), null);
-});
-
 test("formatTabName applies Title Case, acronyms, codes, anchors, role prefix, idempotency, and truncation", () => {
   assert.equal(formatTabName("fix auth bug"), "Fix Auth Bug");
   assert.equal(formatTabName("wp-agents"), "WP-Agents");
@@ -324,7 +311,7 @@ test("cleanAgentTitle strips spinners, OpenCode, Pi, and Codex wrappers", () => 
   assert.equal(cleanAgentTitle("Verificar uso de RTK en dotfiles | mateod"), "Verificar uso de RTK en dotfiles");
 });
 
-test("buildPrompt includes Role and lane fields with note capped at 160 chars", () => {
+test("buildPrompt includes Role and lane fields with note capped at 160 chars and omits status/laneState", () => {
   const longNote = "x".repeat(200);
   const prompt = buildPrompt({
     space: "Work",
@@ -349,7 +336,8 @@ test("buildPrompt includes Role and lane fields with note capped at 160 chars", 
   assert.match(prompt, /^Space: Work\nRole: driver\nPane 1: /);
   assert.ok(prompt.includes('lane "wa-docs"'));
   assert.ok(prompt.includes('of "JPDM"'));
-  assert.ok(prompt.includes("state active"));
+  assert.ok(!prompt.includes("state active"));
+  assert.ok(!prompt.includes("running,"));
   const noteMatch = prompt.match(/note "([^"]+)"/);
   assert.ok(noteMatch);
   assert.equal(noteMatch[1].length, 160);
@@ -386,10 +374,10 @@ test("ruleName formats with role and prepends laneNote anchor when missing", () 
   assert.equal(noDup, "↳ DO-507 Fix Pipeline");
 });
 
-test("typedName keeps glyph names with unknown ownership as hints and detects later manual edits", () => {
+test("typedName treats glyph-prefixed first-sight names as tool names and detects later manual edits", () => {
   assert.deepEqual(
     typedName({ named: true, name: "◈ Mi Proyecto" }, { owned: undefined, pending: undefined, typed: undefined, seen: undefined }),
-    { restart: false },
+    null,
   );
   assert.deepEqual(
     typedName({ named: true, name: "◈ Custom" }, { owned: "◈ JPDM", pending: undefined, typed: undefined, seen: "◈ JPDM" }),

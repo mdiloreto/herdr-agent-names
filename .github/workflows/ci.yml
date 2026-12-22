@@ -19,6 +19,7 @@ jobs:
           node --check mods/agent-names/settings.js
           node --check mods/agent-names/namer.js
           node --check mods/agent-names/cleanup.js
+          node --check mods/agent-names/check.js
       - name: Unit tests
         run: node --test tests/*.test.mjs
       - name: Python syntax check

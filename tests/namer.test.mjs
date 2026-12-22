@@ -11,6 +11,7 @@ import {
   typedName,
   createNamer,
   extractScreenExcerpt,
+  nameFingerprint,
 } from "../mods/agent-names/namer.js";
 
 test("sanitize strips quotes, invisible chars, stale suffix, and truncates on word boundaries", () => {
@@ -77,10 +78,10 @@ test("provider parsers extract clean names from JSON outputs", () => {
   assert.equal(parseAgy(JSON.stringify({ status: "SUCCESS", response: "agy title" })), "agy title");
 });
 
-test("typedName distinguishes user renames from mod-owned or in-flight names", () => {
-  assert.equal(typedName({ named: true, name: "mine" }, { owned: "mine", pending: null, typed: null, seen: "mine" }), null);
-  assert.deepEqual(typedName({ named: true, name: "custom" }, { owned: "mine", pending: null, typed: null, seen: "mine" }), { restart: true });
-  assert.deepEqual(typedName({ named: true, name: "preexisting" }, { owned: null, pending: null, typed: null, seen: undefined }), { restart: false });
+test("typedName distinguishes user renames from mod-owned names", () => {
+  assert.equal(typedName({ named: true, name: "mine" }, { owned: "mine", typed: null, seen: "mine" }), null);
+  assert.deepEqual(typedName({ named: true, name: "custom" }, { owned: "mine", typed: null, seen: "mine" }), { restart: true });
+  assert.deepEqual(typedName({ named: true, name: "preexisting" }, { owned: null, typed: null, seen: undefined }), { restart: false });
 });
 
 test("extractScreenExcerpt cleans oh-my-pi boxes, ANSI escapes, icons, spinners, timestamps and deduplicates", () => {
@@ -288,4 +289,28 @@ test("createNamer ignores namers that are not its own, such as Object prototype 
   });
   assert.deepEqual(await infer("Space: Demo\nPane 1: Codex", "Codex"), { name: "Codex", by: "rule" });
   assert.deepEqual(calls, []);
+});
+
+test("nameFingerprint ignores status, step, laneState and current, and differs for session and note", () => {
+  const base = {
+    space: "app",
+    typed: "hint",
+    current: "Old Name",
+    role: "driver",
+    panes: [{
+      program: "Claude Code", shell: false, status: "working", session: "fix login",
+      step: "running tests", folder: "~/app", folderName: "app", branch: "main",
+      laneName: "auth", laneOf: "coord", laneState: "running", laneNote: "fix login bug",
+      title: null,
+    }],
+  };
+  const same = nameFingerprint({
+    ...base,
+    current: "Different",
+    panes: [{ ...base.panes[0], status: "idle", step: "waiting", laneState: "blocked" }],
+  });
+  assert.equal(same, nameFingerprint(base));
+  assert.match(nameFingerprint(base), /^v2\n/);
+  assert.notEqual(nameFingerprint(base), nameFingerprint({ ...base, panes: [{ ...base.panes[0], session: "other" }] }));
+  assert.notEqual(nameFingerprint(base), nameFingerprint({ ...base, panes: [{ ...base.panes[0], laneNote: "different note" }] }));
 });

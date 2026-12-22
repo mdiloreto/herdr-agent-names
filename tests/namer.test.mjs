@@ -11,6 +11,7 @@ import {
   typedName,
   createNamer,
   extractScreenExcerpt,
+  nameFingerprint,
 } from "../mods/agent-names/namer.js";
 
 test("sanitize strips quotes, invisible chars, stale suffix, and truncates on word boundaries", () => {
@@ -288,4 +289,28 @@ test("createNamer ignores namers that are not its own, such as Object prototype 
   });
   assert.deepEqual(await infer("Space: Demo\nPane 1: Codex", "Codex"), { name: "Codex", by: "rule" });
   assert.deepEqual(calls, []);
+});
+
+test("nameFingerprint ignores status, step, laneState and current, and differs for session and note", () => {
+  const base = {
+    space: "app",
+    typed: "hint",
+    current: "Old Name",
+    role: "driver",
+    panes: [{
+      program: "Claude Code", shell: false, status: "working", session: "fix login",
+      step: "running tests", folder: "~/app", folderName: "app", branch: "main",
+      laneName: "auth", laneOf: "coord", laneState: "running", laneNote: "fix login bug",
+      title: null,
+    }],
+  };
+  const same = nameFingerprint({
+    ...base,
+    current: "Different",
+    panes: [{ ...base.panes[0], status: "idle", step: "waiting", laneState: "blocked" }],
+  });
+  assert.equal(same, nameFingerprint(base));
+  assert.match(nameFingerprint(base), /^v2\n/);
+  assert.notEqual(nameFingerprint(base), nameFingerprint({ ...base, panes: [{ ...base.panes[0], session: "other" }] }));
+  assert.notEqual(nameFingerprint(base), nameFingerprint({ ...base, panes: [{ ...base.panes[0], laneNote: "different note" }] }));
 });

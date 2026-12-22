@@ -937,3 +937,38 @@ test("two records of the same instant are told apart while shared() lags", async
   for (let i = 0; i < 5; i++) await mod.cycle();
   assert.equal(calls, 2);
 });
+
+test("a tab named after its program gets the rule-made name once the corrections are spent", async (t) => {
+  const fake = host(t);
+  fake.land("Claude Code");
+  fake.shared[OWNED] = { t1: "Claude Code" };
+  fake.reply = "PR#998 Login";
+  const mod = await mount(fake);
+  for (let i = 0; i < 6; i++) { await mod.cycle(); mock.timers.tick(11 * MINUTE); }
+  assert.equal(fake.prompts.length, 3);
+  assert.deepEqual(fake.runs.map((r) => r.name), ["Fix Login Redirect"]);
+});
+
+test("the rule-made name does not replace a name typed since the last render", async (t) => {
+  const fake = host(t);
+  fake.land("PR#999 Login");
+  fake.shared[OWNED] = { t1: "PR#999 Login" };
+  const mod = await mount(fake);
+  let calls = 0;
+  mod.view.inferName = async () => {
+    if (++calls === 3) fake.land("PR#555 Mine");
+    return { name: "PR#998 Login", by: "fake" };
+  };
+  for (let i = 0; i < 6; i++) { await mod.cycle(); mock.timers.tick(11 * MINUTE); }
+  assert.equal(calls >= 3, true);
+  assert.deepEqual(fake.runs, []);
+});
+
+test("a technical word read as a ticket does not leave the tab without a name", async (t) => {
+  const fake = host(t);
+  fake.term.labels.lane_note = "ECDSA-256 signing";
+  const mod = await mount(fake);
+  for (let i = 0; i < 6; i++) { await mod.cycle(); mock.timers.tick(11 * MINUTE); }
+  assert.equal(fake.prompts.length, 3);
+  assert.deepEqual(fake.runs.map((r) => r.name), ["ECDSA-256 Fix Login Redirect"]);
+});

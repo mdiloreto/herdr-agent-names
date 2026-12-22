@@ -731,7 +731,10 @@ export default class AgentNames extends View {
     if (problem) {
       // Out of corrections: the rule-made name is better than none or a wrong one.
       if (by === "rule" || fixes < MAX_FIXES || !tab) return;
-      if (tab.named && (tab.name === typedNow[id] || !problemOf(tab.name))) return;
+      // Changed since the last render: it may be a name a person just typed.
+      if (tab.name !== this.seen.get(id)) return;
+      const isProgramName = job.info.panes.some((p) => p.program === tab.name);
+      if (tab.named && (tab.name === typedNow[id] || (!isProgramName && !problemOf(tab.name)))) return;
       formatted = job.fallback;
       if (problemOf(formatted)) return;
       by = "rule";

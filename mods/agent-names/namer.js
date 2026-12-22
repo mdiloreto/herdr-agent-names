@@ -469,13 +469,13 @@ export function parseClaude(stdout) {
 }
 
 // Did a person type this tab's name? `seen` is the name the mod saw on the
-// previous render (undefined at first sight). A name that is neither ours nor
-// in flight counts when it changed live (restart: the person's name stands for
-// the rename window, whatever it is, even an earlier hint typed again), or when
-// it is new at load and differs from what we last set. A name first seen at
-// load and never owned is only stored as a hint (restart false).
-export function typedName(tab, { owned, pending, typed, seen }) {
-  if (!tab.named || tab.name === owned || tab.name === pending) return null;
+// previous render (undefined at first sight). A name that is not ours counts
+// when it changed live (restart: the person's name stands for the rename
+// window, whatever it is, even an earlier hint typed again), or when it is new
+// at load and differs from what we last set. A name first seen at load and
+// never owned is only stored as a hint (restart false).
+export function typedName(tab, { owned, typed, seen }) {
+  if (!tab.named || tab.name === owned) return null;
   if (seen !== undefined && seen !== tab.name) return { restart: true };
   if (tab.name === typed) return null;
   return { restart: owned != null };

@@ -234,3 +234,34 @@ test("renames sent back to back survive a host where shared() returns a new valu
   fake.flushShared();
   assert.deepEqual(fake.shared["agent-names.sent"], { t1: ["Name One"], t2: ["Name Two"] });
 });
+
+test("our own rename that landed is not taken for a typed name while shared() is still behind", async (t) => {
+  const fake = host(t);
+  const mod = await mount(fake);
+  await mod.cycle();
+  fake.buffer = true;
+  fake.land("Login Redirect");
+  mod.render();
+  mod.render();
+  fake.flushShared();
+  assert.deepEqual(fake.shared[TYPED] ?? {}, {});
+  assert.equal(fake.shared[OWNED].t1, "Login Redirect");
+});
+
+test("a tab whose own landed name is in shared sent and owned, with a different typed name, on an idle shell: three renders send exactly one tab.rename", async (t) => {
+  const fake = host(t);
+  fake.tab.name = "My Project";
+  fake.tab.named = true;
+  fake.pane = { pane: "p1", tab: "t1", terminal: "term-1", title: "zsh", status: null, cwd: "/home/me/app", program: { key: "zsh", name: "zsh", shell: true } };
+  fake.panes = [fake.pane];
+  fake.term = { address: "term-1", turn: 1, status: null, labels: {} };
+  fake.terminals = [fake.term];
+  fake.shared[OWNED] = { t1: "My Project" };
+  fake.shared[TYPED] = { t1: "Preferred Name" };
+  fake.shared["agent-names.sent"] = { t1: ["My Project"] };
+  const mod = await mount(fake);
+  mod.render();
+  mod.render();
+  mod.render();
+  assert.deepEqual(fake.runs, [{ command: "tab.rename", id: "t1", name: "Preferred Name" }]);
+});

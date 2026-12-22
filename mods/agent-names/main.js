@@ -26,8 +26,8 @@ const TYPED_TABS = "agent-names.typed";
 // { tabId: { fp, at } }: what each tab was last named from and when. Shared, so a
 // reload, layout switch or restart does not re-name every tab at once.
 const NAMED_TABS = "agent-names.named";
-// { tabId: [names, oldest first] }: renames sent but not yet seen in spaces(). Until one
-// lands the tab shows its old name; shared, so after a reload it is still known as ours.
+// { tabId: [names, oldest first] }: renames sent but not yet seen in spaces(), plus the last
+// name that landed so a stale shared() read on the next render still knows it as ours.
 const SENT_KEY = "agent-names.sent";
 const BY = "agent-names";
 const RENAME_WINDOW_MS = 10 * 60 * 1000;
@@ -373,10 +373,8 @@ export default class AgentNames extends View {
         const landed = nextSent[tab.id]?.indexOf(tab.name) ?? -1;
         if (landed >= 0) {
           nextOwned[tab.id] = tab.name;
-          const rest = nextSent[tab.id].slice(landed + 1);
-          if (rest.length) nextSent[tab.id] = rest;
-          else delete nextSent[tab.id];
-          this.restoring.delete(tab.id);
+          nextSent[tab.id] = nextSent[tab.id].slice(landed);
+          if (this.restoring.get(tab.id) === tab.name) this.restoring.delete(tab.id);
         }
         const inTab = every.filter((p) => p.tab === tab.id);
         const mine = inTab.filter((p) => p.terminal);

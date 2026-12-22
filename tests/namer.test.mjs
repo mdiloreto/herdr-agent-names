@@ -78,10 +78,10 @@ test("provider parsers extract clean names from JSON outputs", () => {
   assert.equal(parseAgy(JSON.stringify({ status: "SUCCESS", response: "agy title" })), "agy title");
 });
 
-test("typedName distinguishes user renames from mod-owned or in-flight names", () => {
-  assert.equal(typedName({ named: true, name: "mine" }, { owned: "mine", pending: null, typed: null, seen: "mine" }), null);
-  assert.deepEqual(typedName({ named: true, name: "custom" }, { owned: "mine", pending: null, typed: null, seen: "mine" }), { restart: true });
-  assert.deepEqual(typedName({ named: true, name: "preexisting" }, { owned: null, pending: null, typed: null, seen: undefined }), { restart: false });
+test("typedName distinguishes user renames from mod-owned names", () => {
+  assert.equal(typedName({ named: true, name: "mine" }, { owned: "mine", typed: null, seen: "mine" }), null);
+  assert.deepEqual(typedName({ named: true, name: "custom" }, { owned: "mine", typed: null, seen: "mine" }), { restart: true });
+  assert.deepEqual(typedName({ named: true, name: "preexisting" }, { owned: null, typed: null, seen: undefined }), { restart: false });
 });
 
 test("extractScreenExcerpt cleans oh-my-pi boxes, ANSI escapes, icons, spinners, timestamps and deduplicates", () => {

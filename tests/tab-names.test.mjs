@@ -1015,3 +1015,53 @@ test("an unnamed tab whose number changed during the last call still gets the ru
   assert.equal(calls, 3);
   assert.deepEqual(fake.runs.map((r) => r.name), ["Fix Login Redirect"]);
 });
+
+test("a tab without a name takes the rule-made name even when another tab has it", async (t) => {
+  for (const by of ["rule", "fake"]) {
+    for (const start of ["1", "Claude Code"]) {
+      await t.test(`${by}, ${start}`, async (t) => {
+        const fake = host(t);
+        const other = { id: "t0", name: "Fix Login Redirect", named: true };
+        fake.spaces[0].tabs.unshift(other);
+        fake.shared[TYPED] = { t0: other.name };
+        if (start !== "1") {
+          fake.land(start);
+          fake.shared[OWNED] = { t1: start };
+        }
+        const mod = await mount(fake);
+        let calls = 0;
+        mod.view.inferName = async (_prompt, fallback) => { calls++; return { name: by === "rule" ? fallback : "PR#998 Login", by }; };
+        for (let i = 0; i < 6; i++) {
+          await mod.cycle();
+          if (fake.runs.length) fake.land(fake.runs.at(-1).name);
+          mock.timers.tick(11 * MINUTE);
+        }
+        assert.deepEqual(fake.runs.map((r) => r.name), ["Fix Login Redirect"]);
+        assert.equal(calls, by === "rule" ? 1 : 3);
+      });
+    }
+  }
+});
+
+test("a wrong name of the mod is not replaced by another tab's name", async (t) => {
+  const fake = host(t);
+  fake.spaces[0].tabs.unshift({ id: "t0", name: "Fix Login Redirect", named: true });
+  fake.shared[TYPED] = { t0: "Fix Login Redirect" };
+  fake.land("PR#999 Login");
+  fake.shared[OWNED] = { t1: "PR#999 Login" };
+  fake.reply = "PR#998 Login";
+  const mod = await mount(fake);
+  for (let i = 0; i < 6; i++) { await mod.cycle(); mock.timers.tick(11 * MINUTE); }
+  assert.deepEqual(fake.runs, []);
+});
+
+test("a program's name that a person typed is not replaced by the rule-made name", async (t) => {
+  const fake = host(t);
+  fake.land("Claude Code");
+  fake.shared[TYPED] = { t1: "Claude Code" };
+  const mod = await mount(fake);
+  mod.render();
+  const job = mod.view.queue.get("t1");
+  mod.view.apply("t1", { ...job, correction: true, fixes: 1 }, "PR#998 Login", "fake");
+  assert.deepEqual(fake.runs, []);
+});

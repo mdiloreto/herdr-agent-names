@@ -7,7 +7,7 @@ const TICKET_RE = /\b([A-Za-z]{2,10}-\d+)\b/g;
 const PR_RE = /\bpr\s*(?:[-#]\s*)?(\d+)\b|(?<![\w&#])#(\d+)\b/gi;
 const SEC_ANCHOR_RE = /\b(CVE-\d{4}-\d+|GHSA(?:-[a-z0-9]{4}){3})\b/gi;
 // Version/standard prefixes that look like tickets but are not work anchors.
-const NOT_TICKET_PREFIX = /^(?:UTF|SHA|GPT|HTTP|ISO|RFC|NODE)-\d+$/i;
+const NOT_TICKET_PREFIX = /^(?:UTF|SHA|AES|RSA|HMAC|GPT|HTTP|ISO|RFC|NODE)-\d+$/i;
 const SLUG_PREFIX = /^(?:lane|resume)-/i;
 const LANE_NUM = /^l\d+-/i;
 

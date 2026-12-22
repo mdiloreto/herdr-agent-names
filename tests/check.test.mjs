@@ -43,7 +43,7 @@ test("anchorsOf matches bare #29 forms but not word-glued #29", () => {
 });
 
 test("anchorsOf ignores version-like tickets", () => {
-  for (const v of ["UTF-8", "SHA-256", "GPT-5", "HTTP-2", "ISO-8601", "RFC-9110", "NODE-22", "UTF-32", "SHA-384", "NODE-24"]) {
+  for (const v of ["UTF-8", "SHA-256", "GPT-5", "HTTP-2", "ISO-8601", "RFC-9110", "NODE-22", "aes-256", "RSA-2048", "HMAC-512", "UTF-32", "SHA-384", "NODE-24"]) {
     assert.deepEqual(anchorsOf(`Use ${v} now`), [], v);
   }
 });

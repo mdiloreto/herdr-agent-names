@@ -314,8 +314,8 @@ export default class AgentNames extends View {
     let out = null;
     for (const [id, rec] of [...this.namedLocal]) {
       const seen = base[id];
-      // Adopting a new fingerprint keeps `at`, so an equal time needs the same fp too.
-      if (seen && (seen.at > rec.at || (seen.at === rec.at && seen.fp === rec.fp))) {
+      // Two records can carry the same time, so only the whole record says it was seen.
+      if (seen && (seen.at > rec.at || same(seen, rec))) {
         this.namedLocal.delete(id);
         continue;
       }
@@ -613,7 +613,7 @@ export default class AgentNames extends View {
           }
         } else {
           // Correction due: at most 3 model calls per fp; the second correction waits.
-          if (last && !oldVersion && !sameFp && !(immediate && !last.rejected) && now - (last.at ?? 0) < renameWindowMs) {
+          if (last && !oldVersion && !sameFp && !(immediate && !last.rejected && last.by !== "rule") && now - (last.at ?? 0) < renameWindowMs) {
             this.scheduleCheckAt((last.at ?? 0) + renameWindowMs);
             this.queue.delete(tab.id);
             continue;
@@ -707,13 +707,13 @@ export default class AgentNames extends View {
     const stale = shared(STALE_KEY) ?? {};
     const named = this.namedMap();
     const prev = named[id];
-    const formatted = formatTabName(name, job.info.role);
+    let formatted = formatTabName(name, job.info.role);
     const spaceTabs = spaces().find((s) => s.tabs.some((t) => t.id === id))?.tabs ?? [];
     const tabIndex = spaceTabs.findIndex((t) => t.id === id);
     const typedNow = this.typedMap();
     const others = this.otherTabNames(spaceTabs, id, tabIndex, typedNow);
-    const problems = nameProblems(formatted, { info: { ...job.info, typedCurrent: false }, humanOwned: false, others });
-    const problem = problems[0] ?? null;
+    const problemOf = (n) => nameProblems(n, { info: { ...job.info, typedCurrent: false }, humanOwned: false, others })[0] ?? null;
+    const problem = problemOf(formatted);
     const sameFp = prev?.fp === job.fp;
     const baseFixes = job.fixes ?? 0;
     const fixes = (by === "rule" || !job.correction) ? baseFixes : baseFixes + 1;
@@ -728,7 +728,14 @@ export default class AgentNames extends View {
     const rec = this.namedRecord(prev, { fp: job.fp, at: Date.now(), by, fixes, rejected });
     this.rememberNamed(id, rec);
     setShared(NAMED_TABS, { ...named, [id]: rec });
-    if (problem) return;
+    if (problem) {
+      // Out of corrections: the rule-made name is better than none or a wrong one.
+      if (by === "rule" || fixes < MAX_FIXES || !tab) return;
+      if (tab.named && (tab.name === typedNow[id] || !problemOf(tab.name))) return;
+      formatted = job.fallback;
+      if (problemOf(formatted)) return;
+      by = "rule";
+    }
     if (!canApplyInferredName(tab, formatted, stale[id])) return;
     const owned = shared(OWNED_TABS) ?? {};
     if (tab.name === formatted) {

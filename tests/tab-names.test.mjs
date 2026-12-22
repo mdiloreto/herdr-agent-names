@@ -415,7 +415,8 @@ test("correction stops after 3 calls total", async (t) => {
   mock.timers.tick(11 * MINUTE);
   await mod.cycle();
   assert.equal(fake.prompts.length, 3);
-  assert.deepEqual(fake.runs, []);
+  // The slug is never applied; the rule-made name is, once.
+  assert.deepEqual(fake.runs.map((r) => r.name), ["Fix Login Redirect"]);
 });
 
 test("an unnamed tab with a ticket in lane note is not checked as a bad name", async (t) => {
@@ -865,4 +866,74 @@ test("lane note Review PR-29 with tab PR#29 Review does not trigger a new call",
   await mod.cycle();
   assert.equal(fake.prompts.length, 0);
   assert.deepEqual(fake.runs, []);
+});
+
+test("a wrong name of the mod gets the rule-made name once the corrections are spent", async (t) => {
+  const fake = host(t);
+  fake.land("PR#999 Login");
+  fake.shared[OWNED] = { t1: "PR#999 Login" };
+  fake.reply = "PR#998 Login";
+  const mod = await mount(fake);
+  for (let i = 0; i < 6; i++) { await mod.cycle(); mock.timers.tick(11 * MINUTE); }
+  assert.deepEqual(fake.runs.map((r) => r.name), ["Fix Login Redirect"]);
+  fake.land("Fix Login Redirect");
+  const calls = fake.prompts.length;
+  for (let i = 0; i < 4; i++) { await mod.cycle(); mock.timers.tick(61 * MINUTE); }
+  assert.equal(calls, 3);
+  assert.equal(fake.prompts.length, calls);
+});
+
+test("a good current name stays when every reply for new evidence is rejected", async (t) => {
+  const fake = host(t);
+  const mod = await mount(fake);
+  await mod.cycle();
+  fake.land("Login Redirect");
+  await mod.cycle();
+  mock.timers.tick(11 * MINUTE);
+  fake.term.labels["agent.title"] = "Fix login redirect loop";
+  fake.reply = "PR#998 Login";
+  for (let i = 0; i < 6; i++) { await mod.cycle(); mock.timers.tick(11 * MINUTE); }
+  assert.equal(fake.prompts.length, 4);
+  assert.deepEqual(fake.runs.map((r) => r.name), ["Login Redirect"]);
+});
+
+test("changing evidence waits for the rename window after a rule-made name too", async (t) => {
+  const fake = host(t);
+  fake.land("lane-auth-fix");
+  fake.shared[OWNED] = { t1: "lane-auth-fix" };
+  fake.term.labels.lane_note = "Fix ACME-123";
+  const mod = await mount(fake);
+  let calls = 0;
+  mod.view.inferName = async () => { calls++; return { name: "Login", by: "rule" }; };
+  for (let i = 0; i < 12; i++) {
+    fake.term.labels["agent.title"] = `Step ${i} of the login work`;
+    await mod.cycle();
+  }
+  assert.equal(calls, 1);
+  mock.timers.tick(11 * MINUTE);
+  await mod.cycle();
+  assert.equal(calls, 2);
+});
+
+test("the rule-made name is not applied when it fails the check too", async (t) => {
+  const fake = host(t);
+  fake.land("PR#999 Login");
+  fake.shared[OWNED] = { t1: "PR#999 Login" };
+  fake.term.labels["agent.title"] = "lane-auth-fix";
+  fake.reply = "PR#998 Login";
+  const mod = await mount(fake);
+  for (let i = 0; i < 6; i++) { await mod.cycle(); mock.timers.tick(11 * MINUTE); }
+  assert.equal(fake.prompts.length, 3);
+  assert.deepEqual(fake.runs, []);
+});
+
+test("two records of the same instant are told apart while shared() lags", async (t) => {
+  const fake = host(t);
+  const mod = await mount(fake);
+  let calls = 0;
+  mod.view.inferName = async () => ({ name: "lane-bad-name", by: ++calls === 1 ? "fake" : "rule" });
+  await mod.cycle();
+  fake.buffer = true;
+  for (let i = 0; i < 5; i++) await mod.cycle();
+  assert.equal(calls, 2);
 });

@@ -175,6 +175,8 @@ export default class AgentNames extends View {
     this.gen = new Map(); // tab id -> bumped on each person's rename, so older namer results are dropped
     this.restoring = new Map(); // tab id -> typed name whose restore was sent by this instance
     this.busyShells = new Set(); // quiet tabs cleanup found in use; only those are named
+    this.namedLocal = new Map(); // record written by apply() but maybe not visible in shared() yet
+    this.typedLocal = new Map(); // typed name accepted from a live rename but maybe not visible yet
     // Per-machine $HOME: undefined = lookup in flight, string = resolved, null = unavailable.
     this.homes = new Map();
     this.busy = false;
@@ -306,6 +308,48 @@ export default class AgentNames extends View {
     run("tab.rename", { id, name });
   }
 
+  namedMap() {
+    const base = shared(NAMED_TABS) ?? {};
+    if (!this.namedLocal.size) return base;
+    let out = null;
+    for (const [id, rec] of [...this.namedLocal]) {
+      const seen = base[id];
+      // Adopting a new fingerprint keeps `at`, so an equal time needs the same fp too.
+      if (seen && (seen.at > rec.at || (seen.at === rec.at && seen.fp === rec.fp))) {
+        this.namedLocal.delete(id);
+        continue;
+      }
+      if (!out) out = { ...base };
+      out[id] = rec;
+    }
+    return out ?? base;
+  }
+
+  typedMap() {
+    const base = shared(TYPED_TABS) ?? {};
+    if (!this.typedLocal.size) return base;
+    let out = null;
+    for (const [id, name] of [...this.typedLocal]) {
+      if (name === null) {
+        if (!(id in base)) { this.typedLocal.delete(id); continue; }
+        if (!out) out = { ...base };
+        delete out[id];
+        continue;
+      }
+      if (base[id] === name) {
+        this.typedLocal.delete(id);
+        continue;
+      }
+      if (!out) out = { ...base };
+      out[id] = name;
+    }
+    return out ?? base;
+  }
+
+  rememberNamed(id, rec) {
+    this.namedLocal.set(id, rec);
+  }
+
   namedRecord(prev, patch) {
     const rec = { ...(prev ?? {}), ...(patch ?? {}) };
     const out = {};
@@ -415,9 +459,9 @@ export default class AgentNames extends View {
     const now = Date.now();
     const renameWindowMs = parseDuration(this.settings.tabs.rename_window, RENAME_WINDOW_MS);
     const owned = shared(OWNED_TABS) ?? {};
-    const typed = shared(TYPED_TABS) ?? {};
+    const typed = this.typedMap();
     const stale = shared(STALE_KEY) ?? {};
-    const named = shared(NAMED_TABS) ?? {};
+    const named = this.namedMap();
     const tmap = new Map(tlist.map((t) => [t.address, t]));
     const live = new Set(spaceList.flatMap((s) => s.tabs.map((t) => t.id)));
     const keep = (m) => Object.fromEntries(Object.entries(m).filter(([id]) => live.has(id)));
@@ -449,20 +493,26 @@ export default class AgentNames extends View {
         this.seen.set(tab.id, tab.name);
         if (found) {
           nextTyped[tab.id] = tab.name;
+          this.typedLocal.set(tab.id, tab.name);
           if (found.restart) {
             nextNamed[tab.id] = this.namedRecord(nextNamed[tab.id], { fp: nextNamed[tab.id]?.fp ?? null, at: now, by: null, fixes: 0, rejected: null });
+            this.rememberNamed(tab.id, nextNamed[tab.id]);
             this.queue.delete(tab.id);
             this.gen.set(tab.id, (this.gen.get(tab.id) ?? 0) + 1);
           }
         }
         // A person who clears a tab's name drops their hint with it.
-        if (!tab.named) delete nextTyped[tab.id];
+        if (!tab.named) {
+          delete nextTyped[tab.id];
+          this.typedLocal.set(tab.id, null);
+        }
 
         // Drop a tool's lane slug stored as typed once, when the record is from an older version.
         const lastBefore = nextNamed[tab.id];
         const oldFp = typeof lastBefore?.fp === "string" && !lastBefore.fp.startsWith(FINGERPRINT_VERSION);
-        if (oldFp && nextTyped[tab.id] && isToolName(nextTyped[tab.id], paneLaneNames)) {
+        if (oldFp && !found && nextTyped[tab.id] && isToolName(nextTyped[tab.id], paneLaneNames)) {
           delete nextTyped[tab.id];
+          this.typedLocal.set(tab.id, null);
         }
 
         // Empty shell tabs belong to cleanup.js (local only); quiet remote shells wait for activity.
@@ -478,7 +528,7 @@ export default class AgentNames extends View {
         const isProgramName = mine.some((p) => p.program?.name === tab.name);
         const roleChanged = rolePrefixChanged(tab.name, info.role, humanOwned);
         const anchorChanged = !humanOwned && info.panes.some((p) => {
-          const noteAnchors = anchorsOf(p.laneNote);
+          const noteAnchors = anchorsOf(p.laneNote, { required: true });
           return noteAnchors.length > 0 && !anchorsOf(tab.name).some((a) => noteAnchors.includes(a));
         });
         const immediate = !humanOwned && (isProgramName || roleChanged || anchorChanged);
@@ -510,6 +560,7 @@ export default class AgentNames extends View {
         // v2 -> v3: human-owned names adopt the new fingerprint; others get one evaluation.
         if (oldVersion && humanOwned) {
           last = nextNamed[tab.id] = this.namedRecord(last, { fp, fixes: 0, rejected: null });
+          this.rememberNamed(tab.id, last);
         }
 
         const sameFp = last?.fp === fp;
@@ -518,11 +569,13 @@ export default class AgentNames extends View {
         const needsCorrection = !humanOwned && nameCheck.length > 0;
         const currentRejected = needsCorrection ? { name: tab.name, reason: nameCheck[0].reason, kind: nameCheck[0].kind } : null;
         const rejected = currentRejected ?? (sameFp ? last?.rejected ?? null : null);
+        const rejectedReply = (sameFp && last?.rejected && last.rejected.name !== rejected?.name) ? last.rejected : null;
 
         const isCurrentName = tab.named && tab.name === nextOwned[tab.id] && tab.name !== nextTyped[tab.id] && !isProgramName;
         if (isCurrentName && !needsCorrection && !rejected) info.current = stripRoleGlyph(tab.name);
         if (rejected) info.rejected = rejected;
-        if (rejected?.kind === "duplicate" || nameCheck.some((p) => p.kind === "duplicate")) {
+        if (rejectedReply) info.rejectedReply = rejectedReply;
+        if (rejected?.kind === "duplicate" || rejectedReply?.kind === "duplicate" || nameCheck.some((p) => p.kind === "duplicate")) {
           info.otherNames = [...new Set(this.otherTabNames(space.tabs, tab.id, tabIndex, nextTyped, { forPrompt: true }))].slice(0, 8);
         }
 
@@ -560,6 +613,11 @@ export default class AgentNames extends View {
           }
         } else {
           // Correction due: at most 3 model calls per fp; the second correction waits.
+          if (last && !oldVersion && !sameFp && !(immediate && !last.rejected) && now - (last.at ?? 0) < renameWindowMs) {
+            this.scheduleCheckAt((last.at ?? 0) + renameWindowMs);
+            this.queue.delete(tab.id);
+            continue;
+          }
           if (fixes >= MAX_FIXES) {
             this.queue.delete(tab.id);
             continue;
@@ -586,7 +644,7 @@ export default class AgentNames extends View {
         });
       }
     }
-    for (const map of [this.queue, this.seen, this.gen, this.restoring, this.sentAt]) {
+    for (const map of [this.queue, this.seen, this.gen, this.restoring, this.sentAt, this.namedLocal, this.typedLocal]) {
       for (const id of [...map.keys()]) if (!live.has(id)) map.delete(id);
     }
     for (const id of [...this.busyShells]) if (!live.has(id)) this.busyShells.delete(id);
@@ -647,11 +705,12 @@ export default class AgentNames extends View {
     if ((this.gen.get(id) ?? 0) !== job.gen) return;
     const tab = spaces().flatMap((s) => s.tabs).find((t) => t.id === id);
     const stale = shared(STALE_KEY) ?? {};
-    const prev = (shared(NAMED_TABS) ?? {})[id];
+    const named = this.namedMap();
+    const prev = named[id];
     const formatted = formatTabName(name, job.info.role);
     const spaceTabs = spaces().find((s) => s.tabs.some((t) => t.id === id))?.tabs ?? [];
     const tabIndex = spaceTabs.findIndex((t) => t.id === id);
-    const typedNow = shared(TYPED_TABS) ?? {};
+    const typedNow = this.typedMap();
     const others = this.otherTabNames(spaceTabs, id, tabIndex, typedNow);
     const problems = nameProblems(formatted, { info: { ...job.info, typedCurrent: false }, humanOwned: false, others });
     const problem = problems[0] ?? null;
@@ -666,10 +725,9 @@ export default class AgentNames extends View {
         ? (sameFp ? prev?.rejected ?? null : null)
         : { name: formatted, reason: problem.reason, kind: problem.kind };
     }
-    setShared(NAMED_TABS, {
-      ...(shared(NAMED_TABS) ?? {}),
-      [id]: this.namedRecord(prev, { fp: job.fp, at: Date.now(), by, fixes, rejected }),
-    });
+    const rec = this.namedRecord(prev, { fp: job.fp, at: Date.now(), by, fixes, rejected });
+    this.rememberNamed(id, rec);
+    setShared(NAMED_TABS, { ...named, [id]: rec });
     if (problem) return;
     if (!canApplyInferredName(tab, formatted, stale[id])) return;
     const owned = shared(OWNED_TABS) ?? {};

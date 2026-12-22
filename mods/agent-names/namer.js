@@ -373,9 +373,10 @@ export function buildPrompt(info) {
   if (info.role) lines.push(`Role: ${flat(info.role)}`);
   if (info.typed) lines.push(`Typed name: ${flat(info.typed)}`);
   if (info.current) lines.push(`Current name: ${flat(info.current)}`);
-  if (info.rejected?.name) {
-    const reason = flat(info.rejected.reason ?? "failed the name check", 120);
-    lines.push(`Rejected name: ${flat(info.rejected.name)} (${reason})`);
+  for (const rej of [info.rejected, info.rejectedReply]) {
+    if (!rej?.name) continue;
+    const reason = flat(rej.reason ?? "failed the name check", 120);
+    lines.push(`Rejected name: ${flat(rej.name)} (${reason})`);
   }
   if (info.otherNames?.length) {
     lines.push(`Other tabs: ${flat(info.otherNames.join(", "), 240)}`);
@@ -405,6 +406,7 @@ export function nameFingerprint(info) {
     ...info,
     current: null,
     rejected: null,
+    rejectedReply: null,
     otherNames: null,
     panes: info.panes.map((p) => ({ ...p, status: null, step: null, laneState: null })),
   });

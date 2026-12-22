@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { anchorsOf, nameProblems } from "../mods/agent-names/check.js";
+import { ruleName } from "../mods/agent-names/namer.js";
 
 const baseInfo = {
   space: "work",
@@ -137,4 +138,61 @@ test("empty name is a problem", () => {
 
 test("human-owned names are never checked", () => {
   assert.deepEqual(nameProblems("lane-bad-name ACME-999", { info: baseInfo, humanOwned: true, others: ["lane-bad-name ACME-999"] }), []);
+});
+
+test("anchorsOf PR_RE is not quadratic on long spaced input", () => {
+  const t0 = Date.now();
+  assert.deepEqual(anchorsOf("pr" + " ".repeat(200000) + "x"), []);
+  assert.equal(Date.now() - t0 < 500, true);
+});
+
+test("anchorsOf required skips ordinary number words but keeps real tickets", () => {
+  assert.deepEqual(anchorsOf("phase-2 billing cleanup", { required: true }), []);
+  assert.deepEqual(anchorsOf("step-3 opus-4", { required: true }), []);
+  assert.deepEqual(anchorsOf("ABC-12", { required: true }), ["ABC-12"]);
+  assert.deepEqual(anchorsOf("sc-12345", { required: true }), ["SC-12345"]);
+  assert.deepEqual(anchorsOf("phase-2 sc-12345", { required: true }), ["SC-12345"]);
+  // default unchanged
+  assert.deepEqual(anchorsOf("phase-2 billing cleanup"), ["PHASE-2"]);
+});
+
+test("missing-anchor ignores ordinary number words in lane note", () => {
+  const info = { ...baseInfo, panes: [{ ...baseInfo.panes[0], laneNote: "phase-2 billing cleanup", session: "Billing cleanup", laneName: null }] };
+  assert.equal(nameProblems("Billing Cleanup", { info }).some((p) => p.kind === "missing-anchor"), false);
+});
+
+test("missing-anchor still requires real ticket anchors in lane note", () => {
+  const info = { ...baseInfo, panes: [{ ...baseInfo.panes[0], laneNote: "sc-12345 billing", session: "Billing cleanup", laneName: null }] };
+  assert.equal(nameProblems("Billing Cleanup", { info }).some((p) => p.kind === "missing-anchor"), true);
+  assert.equal(nameProblems("SC-12345 Billing Cleanup", { info }).some((p) => p.kind === "missing-anchor"), false);
+});
+
+test("anchor check accepts loose ticket separators in evidence for tickets only", () => {
+  const info = { ...baseInfo, panes: [{ ...baseInfo.panes[0], laneNote: "phase 2 billing cleanup", session: "Billing cleanup", branch: "phase_2", laneName: null }] };
+  assert.equal(nameProblems("PHASE-2 Billing Cleanup", { info }).some((p) => p.kind === "anchor"), false);
+  const other = { ...info, panes: [{ ...info.panes[0], laneNote: "PR_77 and CVE 2026 1234", branch: "main" }] };
+  assert.equal(nameProblems("PR#77 Billing", { info: other }).some((p) => p.kind === "anchor"), true);
+  assert.equal(nameProblems("CVE-2026-1234 Billing", { info: other }).some((p) => p.kind === "anchor"), true);
+});
+
+test("anchorsOf does not match PR inside GHSA id", () => {
+  assert.deepEqual(anchorsOf("GHSA-cfgh-pr23-jmpx"), ["GHSA-CFGH-PR23-JMPX"]);
+});
+
+test("laneOf is evidence for anchor check", () => {
+  const info = { ...baseInfo, panes: [{ ...baseInfo.panes[0], laneNote: "work", session: "Migration", laneName: null, laneOf: "ACME-123 Migration" }] };
+  assert.equal(nameProblems("ACME-123 Migration", { info }).some((p) => p.kind === "anchor"), false);
+});
+
+test("lane note Upgrade to NODE-22 does not demand an anchor", () => {
+  const info = { ...baseInfo, panes: [{ ...baseInfo.panes[0], laneNote: "Upgrade to NODE-22", session: "Upgrade runtime", laneName: null }] };
+  assert.equal(nameProblems("Runtime Upgrade", { info }).some((p) => p.kind === "missing-anchor"), false);
+});
+
+test("ruleName uses anchorsOf for PR-29 lane note", () => {
+  const name = ruleName({
+    role: "driver",
+    panes: [{ program: "Claude", shell: false, session: "docs review", laneNote: "Fix #29", folderName: "app" }],
+  });
+  assert.match(name, /^↳ PR#29/);
 });

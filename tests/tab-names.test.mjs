@@ -281,6 +281,26 @@ test("buffered shared writes do not lose a live human rename", async (t) => {
   assert.equal(fake.shared[TYPED].t1, "PR 77 Notes");
 });
 
+for (const fp of ["v3\nold", "old-v2"]) {
+  test(`a live human rename to a name with a role glyph is kept while shared() is behind (${fp.slice(-3)})`, async (t) => {
+    const fake = host(t);
+    fake.land("Old Name");
+    fake.shared[OWNED] = { t1: "Old Name" };
+    fake.shared[NAMED] = { t1: { fp, at: Date.now(), by: "fake" } };
+    const mod = await mount(fake);
+    mod.render(); // the mod has seen "Old Name", so the next name is a live rename
+    fake.tab.name = "◈ PR 77 Notes";
+    fake.buffer = true;
+    for (let i = 0; i < 3; i++) await mod.cycle();
+    fake.flushShared();
+    await mod.cycle();
+    assert.equal(fake.prompts.length, 0);
+    assert.deepEqual(fake.runs, []);
+    fake.flushShared();
+    assert.equal(fake.shared[TYPED].t1, "◈ PR 77 Notes");
+  });
+}
+
 test("our own rename that landed is not taken for a typed name while shared() is still behind", async (t) => {
   const fake = host(t);
   const mod = await mount(fake);
@@ -482,9 +502,11 @@ test("human-owned name is never corrected by check", async (t) => {
   fake.shared[TYPED] = { t1: "lane-bad-slug" };
   fake.reply = "Login Redirect";
   const mod = await mount(fake);
-  await mod.cycle();
-  // seed named with the tab's current v3 fingerprint
-  fake.shared[NAMED] = { t1: { fp: fake.shared[NAMED].t1.fp, at: Date.now(), by: "fake" } };
+  mod.render(); // computes real fp, no rename sent
+  const fp = mod.view.queue.get("t1")?.fp;
+  assert.match(fp, /^v3\n/);
+  fake.shared[NAMED] = { t1: { fp, at: Date.now(), by: "fake" } };
+  mod.view.queue.clear();
   fake.prompts.length = 0;
   fake.runs.length = 0;
   await mod.cycle();
@@ -564,15 +586,37 @@ test("duplicate pair: first stays, second is corrected", async (t) => {
 
 test("a waiting job carries the latest rejection", async (t) => {
   const fake = host(t);
+  const tab2 = { id: "t2", name: "2", named: false };
+  fake.spaces = [{ id: "s1", name: "app", machine: null, tabs: [fake.tab, tab2] }];
+  const term2 = { address: "term-2", turn: 1, status: "working", labels: { "agent.title": "Ship feature" } };
+  fake.terminals = [fake.term, term2];
+  fake.panes = [
+    fake.pane,
+    { pane: "p2", tab: "t2", terminal: "term-2", title: "", status: "working", cwd: "/home/me/app", program: { key: "claude", name: "Claude Code", agent: true } },
+  ];
+  let resolveFirst;
+  const prompts = [];
   const mod = await mount(fake);
-  mod.render(); // queued while unnamed
-  assert.doesNotMatch(mod.view.queue.get("t1").prompt, /Rejected name:/);
-  // another tab's job is still running; a tool gives this tab a slug with the same evidence
-  fake.land("l3-login");
-  mod.view.seen.delete("t1");
-  fake.shared[OWNED] = { t1: "l3-login" };
+  mod.view.inferName = async (prompt, fallback, opts) => {
+    prompts.push(prompt);
+    if (prompts.length === 1) return await new Promise((r) => { resolveFirst = r; });
+    return { name: "Ship Feature", by: "fake" };
+  };
   mod.render();
-  assert.match(mod.view.queue.get("t1").prompt, /Rejected name: l3-login/);
+  mod.view.drainQueue({ notify() {}, sleep: async () => {}, spawn: (fn) => fn({ sleep: async () => {}, notify() {} }) });
+  await settle();
+  assert.equal(prompts.length, 1); // first tab in flight, second waiting
+  assert.equal(mod.view.inflight.has("t1"), true);
+  assert.equal(mod.view.queue.has("t2"), true);
+  // second tab becomes a bad mod-owned name with the same evidence
+  tab2.name = "lane-bad-name";
+  tab2.named = true;
+  fake.shared[OWNED] = { ...(fake.shared[OWNED] ?? {}), t2: "lane-bad-name" };
+  mod.render();
+  resolveFirst({ name: "Login Redirect", by: "fake" });
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /Rejected name: lane-bad-name/);
 });
 
 test("typed current name PR is not evidence for a new name (apply uses typedCurrent false)", async (t) => {
@@ -659,7 +703,8 @@ test("v3 evaluation after update: human-owned adopted, mod-owned evaluated once"
     { pane: "p2", tab: "t2", terminal: "term-2", title: "", status: "working", cwd: "/home/me/app", program: { key: "claude", name: "Claude Code", agent: true } },
   ];
   fake.shared[OWNED].t2 = "Old Name";
-  fake.shared[NAMED].t2 = { fp: "old-v2", at: Date.parse("2029-01-01T00:00:00Z") };
+  // Inside the rename window: only the one evaluation of an old record gets past it.
+  fake.shared[NAMED].t2 = { fp: "old-v2", at: Date.now() };
   fake.reply = "Ship Feature";
 
   const mod = await mount(fake);
@@ -667,6 +712,12 @@ test("v3 evaluation after update: human-owned adopted, mod-owned evaluated once"
   assert.match(fake.shared[NAMED].t1.fp, /^v3\n/);
   assert.equal(fake.prompts.length, 1);
   assert.match(fake.prompts[0], /Current name: Old Name/);
+  // t2 takes the sent rename; recent at means the rename window (not landing) is what skips.
+  const t2Rename = fake.runs.find((r) => r.id === "t2")?.name;
+  assert.equal(t2Rename, "Ship Feature");
+  tab2.name = t2Rename;
+  tab2.named = true;
+  fake.shared[NAMED].t2.at = Date.now();
   await mod.cycle();
   assert.equal(fake.prompts.length, 1);
 });
@@ -728,4 +779,90 @@ test("a due retry with no render is triggered by timer notify once", async (t) =
   assert.equal(notifyCount, before + 1);
   timerCb(cx);
   assert.equal(notifyCount, before + 1);
+});
+
+test("phase-2 lane note does not block naming; real ticket still required", async (t) => {
+  const fake = host(t);
+  fake.term.labels = { lane_mode: "driver", lane_name: "billing-cleanup", lane_note: "phase-2 billing cleanup" };
+  fake.reply = "Billing Cleanup";
+  const mod = await mount(fake);
+  await mod.cycle();
+  assert.equal(fake.prompts.length, 1);
+  assert.deepEqual(fake.runs, [{ command: "tab.rename", id: "t1", name: "↳ Billing Cleanup" }]);
+});
+
+test("real ticket anchor in lane note is still required", async (t) => {
+  const fake = host(t);
+  fake.term.labels = { lane_mode: "driver", lane_name: "billing", lane_note: "sc-12345 billing" };
+  fake.reply = "Billing Cleanup";
+  const mod = await mount(fake);
+  await mod.cycle();
+  assert.equal(fake.runs.length, 0);
+  assert.match(fake.shared[NAMED].t1.rejected.reason, /missing/);
+});
+
+test("changing evidence with same bad owned name waits for window (not 12 calls)", async (t) => {
+  const fake = host(t);
+  fake.land("PR#999 Login");
+  fake.shared[OWNED] = { t1: "PR#999 Login" };
+  fake.shared[NAMED] = { t1: { fp: "v3\nold", at: Date.parse("2029-12-31T00:00:00Z"), by: "fake" } };
+  const mod = await mount(fake);
+  let calls = 0;
+  mod.view.inferName = async (prompt) => { calls++; fake.prompts.push(prompt); return { name: "PR#999 Login", by: "fake" }; };
+  for (let i = 0; i < 12; i++) {
+    fake.term.labels["agent.title"] = `Fix login redirect ${i}`;
+    await mod.cycle();
+  }
+  assert.equal(calls, 1);
+  mock.timers.tick(11 * MINUTE);
+  await mod.cycle();
+  assert.equal(calls, 2);
+});
+
+test("buffered shared named record does not requeue rejected naming job", async (t) => {
+  const fake = host(t);
+  fake.buffer = true;
+  fake.reply = "lane-bad-name";
+  const mod = await mount(fake);
+  for (let i = 0; i < 6; i++) await mod.cycle();
+  assert.equal(fake.prompts.length, 2); // initial name + first immediate correction
+  fake.flushShared();
+  assert.equal(fake.shared[NAMED].t1.rejected.name, "Lane-Bad-Name");
+  assert.equal(fake.shared[NAMED].t1.fixes, 1);
+});
+
+test("second prompt includes both current bad name and previous rejected reply", async (t) => {
+  const fake = host(t);
+  fake.land("lane-auth-fix");
+  fake.shared[OWNED] = { t1: "lane-auth-fix" };
+  fake.shared[NAMED] = { t1: { fp: "v3\nold", at: Date.parse("2029-12-31T00:00:00Z"), by: "fake" } };
+  fake.reply = "PR#77 Fix";
+  const mod = await mount(fake);
+  await mod.cycle(); // call 1: model answers PR#77 Fix (not in evidence) -> rejected
+  await mod.cycle(); // call 2: should include both rejections
+  assert.equal(fake.prompts.length, 2);
+  assert.match(fake.prompts[1], /Rejected name: lane-auth-fix/);
+  assert.match(fake.prompts[1], /Rejected name: PR#77 Fix/);
+  const lines = fake.prompts[1].split("\n").filter((l) => l.startsWith("Rejected name:"));
+  assert.equal(lines.length, 2);
+});
+
+test("lane note Review PR-29 with tab PR#29 Review does not trigger a new call", async (t) => {
+  const fake = host(t);
+  fake.tab.name = "PR#29 Review";
+  fake.tab.named = true;
+  fake.shared[OWNED] = { t1: "PR#29 Review" };
+  fake.term.labels = { lane_note: "Review PR-29" };
+  fake.reply = "PR#29 Review";
+  const mod = await mount(fake);
+  mod.render();
+  const fp = mod.view.queue.get("t1")?.fp;
+  assert.match(fp, /^v3\n/);
+  fake.shared[NAMED] = { t1: { fp, at: Date.now(), by: "fake" } };
+  mod.view.queue.clear();
+  fake.prompts.length = 0;
+  fake.runs.length = 0;
+  await mod.cycle();
+  assert.equal(fake.prompts.length, 0);
+  assert.deepEqual(fake.runs, []);
 });

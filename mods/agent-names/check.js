@@ -4,7 +4,7 @@
 const ROLE_GLYPH_RE = /^[◈↳·]\s*/;
 const TICKET_RE = /\b([A-Za-z]{2,10}-\d+)\b/g;
 // PR number, PR#number, PR-29, or a bare #number not glued to a word/anchor char.
-const PR_RE = /\bpr\s*[-#]?\s*(\d+)\b|(?<![\w&#])#(\d+)\b/gi;
+const PR_RE = /\bpr\s*(?:[-#]\s*)?(\d+)\b|(?<![\w&#])#(\d+)\b/gi;
 const SEC_ANCHOR_RE = /\b(CVE-\d{4}-\d+|GHSA(?:-[a-z0-9]{4}){3})\b/gi;
 // Version/standard prefixes that look like tickets but are not work anchors.
 const NOT_TICKET_PREFIX = /^(?:UTF|SHA|GPT|HTTP|ISO|RFC|NODE)-\d+$/i;
@@ -21,7 +21,7 @@ function stripRoleGlyph(name) {
 }
 
 // Anchors in durable evidence, in order, each once. A bare #n counts as a PR.
-export function anchorsOf(text) {
+export function anchorsOf(text, { required = false } = {}) {
   if (typeof text !== "string" || !text) return [];
   const found = [];
   const seen = new Set();
@@ -38,16 +38,27 @@ export function anchorsOf(text) {
     add(key, index, m[0].length);
   }
   const inSec = (index, len) => secRanges.some(([a, b]) => index >= a && index + len <= b);
-  for (const m of text.matchAll(PR_RE)) add(`PR#${m[1] ?? m[2]}`, m.index ?? 0, m[0].length);
+  for (const m of text.matchAll(PR_RE)) {
+    const index = m.index ?? 0;
+    if (inSec(index, m[0].length)) continue;
+    add(`PR#${m[1] ?? m[2]}`, index, m[0].length);
+  }
   for (const m of text.matchAll(TICKET_RE)) {
     const index = m.index ?? 0;
     if (inSec(index, m[0].length)) continue;
-    const ticket = m[1].toUpperCase();
+    const raw = m[1];
+    const ticket = raw.toUpperCase();
     if (NOT_TICKET_PREFIX.test(ticket)) continue;
     const pr = /^PR-(\d+)$/.exec(ticket);
     if (pr) {
       add(`PR#${pr[1]}`, index, m[0].length);
       continue;
+    }
+    if (required) {
+      const [prefix, num] = raw.split("-");
+      const allUpper = prefix === prefix.toUpperCase() && prefix !== prefix.toLowerCase();
+      const longNum = (num?.length ?? 0) >= 3;
+      if (!allUpper && !longNum) continue;
     }
     add(ticket, index, m[0].length);
   }
@@ -101,9 +112,22 @@ function evidenceText(info) {
   const parts = [info?.space];
   if (info?.typedCurrent) parts.push(info?.typed);
   for (const p of info?.panes ?? []) {
-    parts.push(p.session, p.title, p.laneName, p.laneNote, p.branch, p.folder, p.folderName);
+    parts.push(p.session, p.title, p.laneName, p.laneOf, p.laneNote, p.branch, p.folder, p.folderName);
   }
   return parts.filter((v) => typeof v === "string" && v).join("\n");
+}
+
+function ticketKey(anchor) {
+  const m = /^([A-Z]{2,10})-(\d+)$/.exec(String(anchor ?? ""));
+  if (!m || NOT_TICKET_PREFIX.test(anchor)) return null;
+  return { prefix: m[1], num: m[2] };
+}
+
+function hasLooseTicket(evidence, anchor) {
+  const t = ticketKey(anchor);
+  if (!t) return false;
+  const re = new RegExp(`\\b${t.prefix}[\\s_-]+${t.num}\\b`, "i");
+  return re.test(String(evidence ?? ""));
 }
 
 // Problems of a formatted tab name. info is the same shape buildPrompt takes.
@@ -114,9 +138,10 @@ export function nameProblems(name, { info, humanOwned = false, others = [] } = {
 
   const problems = [];
   const nameAnchors = anchorsOf(text);
-  const evidence = new Set(anchorsOf(evidenceText(info)));
+  const evidenceRaw = evidenceText(info);
+  const evidence = new Set(anchorsOf(evidenceRaw));
   for (const a of nameAnchors) {
-    if (!evidence.has(a)) {
+    if (!evidence.has(a) && !hasLooseTicket(evidenceRaw, a)) {
       problems.push({ kind: "anchor", reason: `${a} is not in this tab's evidence` });
       break;
     }
@@ -124,7 +149,7 @@ export function nameProblems(name, { info, humanOwned = false, others = [] } = {
 
   const laneNoteAnchors = new Set();
   for (const p of info?.panes ?? []) {
-    for (const a of anchorsOf(p.laneNote)) laneNoteAnchors.add(a);
+    for (const a of anchorsOf(p.laneNote, { required: true })) laneNoteAnchors.add(a);
   }
   if (laneNoteAnchors.size > 0 && !nameAnchors.some((a) => laneNoteAnchors.has(a))) {
     problems.push({ kind: "missing-anchor", reason: "name is missing the ticket or PR from the lane note" });

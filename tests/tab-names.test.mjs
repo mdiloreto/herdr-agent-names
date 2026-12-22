@@ -1065,3 +1065,16 @@ test("a program's name that a person typed is not replaced by the rule-made name
   mod.view.apply("t1", { ...job, correction: true, fixes: 1 }, "PR#998 Login", "fake");
   assert.deepEqual(fake.runs, []);
 });
+
+test("another tab's name does not replace a program's name typed since the last render", async (t) => {
+  const fake = host(t);
+  fake.spaces[0].tabs.unshift({ id: "t0", name: "Fix Login Redirect", named: true });
+  fake.shared[TYPED] = { t0: "Fix Login Redirect" };
+  const mod = await mount(fake);
+  mod.view.inferName = async (_prompt, fallback) => {
+    fake.land("Claude Code");
+    return { name: fallback, by: "rule" };
+  };
+  await mod.cycle();
+  assert.deepEqual(fake.runs, []);
+});

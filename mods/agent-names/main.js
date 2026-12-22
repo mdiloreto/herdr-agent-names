@@ -731,6 +731,8 @@ export default class AgentNames extends View {
     setShared(NAMED_TABS, { ...named, [id]: rec });
     if (problem) {
       if (!tab) return;
+      // Changed since the last render: it may be a name a person just typed.
+      if (tab.named && tab.name !== this.seen.get(id)) return;
       const isProgramName = tab.name !== typedNow[id] && job.info.panes.some((p) => p.program === tab.name);
       const nameless = !tab.named || isProgramName;
       // For a tab without a name of its own, even another tab's name says more than "1".
@@ -741,8 +743,6 @@ export default class AgentNames extends View {
       if (by !== "rule") {
         // Out of corrections: the rule-made name is better than none or a wrong one.
         if (fixes < MAX_FIXES) return;
-        // Changed since the last render: it may be a name a person just typed.
-        if (tab.named && tab.name !== this.seen.get(id)) return;
         if (!nameless && (tab.name === typedNow[id] || !problemOf(tab.name))) return;
         formatted = job.fallback;
         by = "rule";

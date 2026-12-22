@@ -593,7 +593,8 @@ export default class AgentNames extends View {
         const ruleRetry = sameFp && last?.by === "rule";
         const correctionDue = needsCorrection || (!!rejected && sameFp);
         const correction = sameFp && correctionDue;
-        const genericName = immediate || correctionDue;
+        // A rule-made name or a refused reply is not hurried past the window by each change of evidence.
+        const hurry = immediate && !last?.rejected && last?.by !== "rule";
 
         if (ruleRetry) {
           const due = (last?.at ?? 0) + RULE_RETRY_MS;
@@ -605,7 +606,7 @@ export default class AgentNames extends View {
         } else if (!correctionDue) {
           // A record from an older version is evaluated once, whatever its age.
           const evaluateOnce = oldVersion && !humanOwned;
-          if (!evaluateOnce && shouldSkipNaming({ last, fp, genericName, now, windowMs: renameWindowMs })) {
+          if (!evaluateOnce && shouldSkipNaming({ last, fp, genericName: hurry, now, windowMs: renameWindowMs })) {
             // Changed evidence waits for the rename window (even after a job on the old fp).
             if (last && fp !== last.fp) this.scheduleCheckAt((last?.at ?? 0) + renameWindowMs);
             this.queue.delete(tab.id);
@@ -613,7 +614,7 @@ export default class AgentNames extends View {
           }
         } else {
           // Correction due: at most 3 model calls per fp; the second correction waits.
-          if (last && !oldVersion && !sameFp && !(immediate && !last.rejected && last.by !== "rule") && now - (last.at ?? 0) < renameWindowMs) {
+          if (last && !oldVersion && !sameFp && !hurry && now - (last.at ?? 0) < renameWindowMs) {
             this.scheduleCheckAt((last.at ?? 0) + renameWindowMs);
             this.queue.delete(tab.id);
             continue;

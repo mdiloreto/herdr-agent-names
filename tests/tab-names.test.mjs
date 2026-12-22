@@ -972,3 +972,32 @@ test("a technical word read as a ticket does not leave the tab without a name", 
   assert.equal(fake.prompts.length, 3);
   assert.deepEqual(fake.runs.map((r) => r.name), ["ECDSA-256 Fix Login Redirect"]);
 });
+
+test("changing evidence waits for the rename window while the tab has no name of its own", async (t) => {
+  const ways = [
+    { by: "rule", name: "Login", tab: null },
+    { by: "fake", name: "PR#998 Login", tab: null },
+    { by: "rule", name: "PR#998 Login", tab: "Claude Code" },
+  ];
+  for (const way of ways) {
+    await t.test(`${way.by} ${way.tab ?? "unnamed"}`, async (t) => {
+      const fake = host(t);
+      if (way.tab) {
+        fake.land(way.tab);
+        fake.shared[OWNED] = { t1: way.tab };
+      }
+      fake.term.labels.lane_note = "Fix ACME-123";
+      const mod = await mount(fake);
+      let calls = 0;
+      mod.view.inferName = async () => { calls++; return { name: way.name, by: way.by }; };
+      for (let i = 0; i < 12; i++) {
+        fake.term.labels["agent.title"] = `Step ${i} of the login work`;
+        await mod.cycle();
+      }
+      assert.equal(calls, 1);
+      mock.timers.tick(11 * MINUTE);
+      await mod.cycle();
+      assert.equal(calls, 2);
+    });
+  }
+});

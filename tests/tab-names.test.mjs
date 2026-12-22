@@ -1001,3 +1001,17 @@ test("changing evidence waits for the rename window while the tab has no name of
     });
   }
 });
+
+test("an unnamed tab whose number changed during the last call still gets the rule-made name", async (t) => {
+  const fake = host(t);
+  fake.tab.name = "2";
+  const mod = await mount(fake);
+  let calls = 0;
+  mod.view.inferName = async () => {
+    if (++calls === 3) fake.tab.name = "1";
+    return { name: "PR#998 Login", by: "fake" };
+  };
+  for (let i = 0; i < 6; i++) { await mod.cycle(); mock.timers.tick(11 * MINUTE); }
+  assert.equal(calls, 3);
+  assert.deepEqual(fake.runs.map((r) => r.name), ["Fix Login Redirect"]);
+});
